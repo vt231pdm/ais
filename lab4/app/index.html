@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Генератор флешкарт (локальна LLM)</title>
+    <style>
+      :root {
+        --bg: #f4f6fb;
+        --card: #ffffff;
+        --text: #1e293b;
+        --muted: #64748b;
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
+        --border: #dbe3ee;
+        --err-bg: #fee2e2;
+        --err-text: #991b1b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        padding: 24px 16px;
+      }
+      .container {
+        max-width: 900px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.6rem;
+      }
+      .subtitle {
+        margin: 0 0 20px;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      }
+      .controls {
+        display: grid;
+        grid-template-columns: 1fr 130px 150px;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      @media (max-width: 640px) {
+        .controls {
+          grid-template-columns: 1fr;
+        }
+      }
+      label {
+        display: block;
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      select,
+      input,
+      textarea {
+        width: 100%;
+        padding: 9px 11px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-size: 0.95rem;
+        font-family: inherit;
+        background: #fff;
+      }
+      textarea {
+        min-height: 130px;
+        resize: vertical;
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 12px;
+        flex-wrap: wrap;
+      }
+      button {
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 10px 18px;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: var(--accent-hover);
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      .btn-secondary {
+        background: #e2e8f0;
+        color: #1e293b;
+      }
+      .btn-secondary:hover:not(:disabled) {
+        background: #cbd5e1;
+      }
+      .status {
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+      .error {
+        margin-top: 12px;
+        padding: 10px 14px;
+        background: var(--err-bg);
+        color: var(--err-text);
+        border-radius: 8px;
+        font-size: 0.9rem;
+        display: none;
+      }
+      .cards-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 14px;
+        margin-top: 20px;
+      }
+      .flashcard {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+        min-height: 130px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        cursor: pointer;
+        transition:
+          transform 0.12s ease,
+          border-color 0.12s ease;
+      }
+      .flashcard:hover {
+        transform: translateY(-2px);
+        border-color: var(--accent);
+      }
+      .flashcard.flipped {
+        background: #eff6ff;
+        border-color: var(--accent);
+      }
+      .card-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+      .card-text {
+        font-size: 0.98rem;
+        line-height: 1.45;
+      }
+      .card-hint {
+        font-size: 0.78rem;
+        color: var(--muted);
+        margin-top: 10px;
+      }
+      .raw-box {
+        margin-top: 16px;
+        font-size: 0.82rem;
+        color: var(--muted);
+        white-space: pre-wrap;
+        background: #f8fafc;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Генератор флешкарт для навчання</h1>
+      <p class="subtitle">
+        Працює локально через Ollama (OpenAI-сумісний API). Натисни на картку,
+        щоб перевернути її.
+      </p>
+
+      <div class="panel">
+        <div class="controls">
+          <div>
+            <label for="model">Модель</label>
+            <select id="model">
+              <option value="qwen2.5:1.5b" selected>
+                qwen2.5:1.5b (швидка, ~29 tok/s)
+              </option>
+              <option value="qwen2.5:3b">
+                qwen2.5:3b (точніша, ~17 tok/s)
+              </option>
+            </select>
+          </div>
+          <div>
+            <label for="count">Кількість карток</label>
+            <input id="count" type="number" min="1" max="10" value="4" />
+          </div>
+          <div>
+            <label for="level">Рівень</label>
+            <select id="level">
+              <option value="базовий">Базовий</option>
+              <option value="середній" selected>Середній</option>
+              <option value="складний">Складний</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="notes">Встав текст або конспект</label>
+        <textarea
+          id="notes"
+          placeholder="Наприклад: HTTP — протокол прикладного рівня для передачі гіпертексту. Основні методи: GET (отримати дані), POST (створити), PUT (оновити), DELETE (видалити). Код 200 означає успіх, 404 — ресурс не знайдено, 500 — помилка сервера."
+        ></textarea>
+
+        <div class="actions">
+          <button id="generateBtn">Згенерувати картки</button>
+          <button id="sampleBtn" class="btn-secondary" type="button">
+            Вставити приклад
+          </button>
+          <span id="status" class="status"></span>
+        </div>
+
+        <div id="error" class="error"></div>
+        <div id="raw" class="raw-box"></div>
+      </div>
+
+      <div id="cards" class="cards-grid"></div>
+    </div>
+
+    <script>
+      const API_URL = "http://localhost:11434/v1/chat/completions";
+      const REQUEST_TIMEOUT_MS = 90000;
+
+      const generateBtn = document.getElementById("generateBtn");
+      const sampleBtn = document.getElementById("sampleBtn");
+      const statusEl = document.getElementById("status");
+      const errorEl = document.getElementById("error");
+      const rawEl = document.getElementById("raw");
+      const cardsEl = document.getElementById("cards");
+
+      sampleBtn.addEventListener("click", () => {
+        document.getElementById("notes").value =
+          "Оперативна пам'ять (RAM) — швидка енергозалежна пам'ять для активних програм і даних. " +
+          "Кеш процесора (L1/L2/L3) ще швидший, але має значно менший обсяг. " +
+          "SSD зберігає дані без живлення, але повільніший за RAM. " +
+          "Під час роботи локальної LLM її ваги зчитуються з RAM або VRAM на кожен згенерований токен.";
+      });
+
+      function showError(msg) {
+        errorEl.textContent = msg;
+        errorEl.style.display = "block";
+      }
+
+      function clearUI() {
+        errorEl.style.display = "none";
+        rawEl.style.display = "none";
+        cardsEl.innerHTML = "";
+      }
+
+      function extractJsonArray(text) {
+        const cleaned = text.replace(/```json|```/gi, "").trim();
+        const start = cleaned.indexOf("[");
+        const end = cleaned.lastIndexOf("]");
+        if (start === -1 || end === -1 || end <= start) {
+          throw new Error("Модель не повернула коректний JSON-масив.");
+        }
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+
+      function renderCards(cards) {
+        cardsEl.innerHTML = "";
+        cards.forEach((item, idx) => {
+          const q = String(item.q || item.question || "").trim();
+          const a = String(item.a || item.answer || "").trim();
+          if (!q || !a) return;
+
+          const el = document.createElement("div");
+          el.className = "flashcard";
+          let flipped = false;
+
+          const update = () => {
+            el.classList.toggle("flipped", flipped);
+            el.innerHTML = `
+            <div>
+              <div class="card-label">${flipped ? `Відповідь #${idx + 1}` : `Питання #${idx + 1}`}</div>
+              <div class="card-text">${(flipped ? a : q).replace(/</g, "&lt;")}</div>
+            </div>
+            <div class="card-hint">${flipped ? "Натисни, щоб повернути питання" : "Натисни, щоб побачити відповідь"}</div>
+          `;
+          };
+          el.addEventListener("click", () => {
+            flipped = !flipped;
+            update();
+          });
+          update();
+          cardsEl.appendChild(el);
+        });
+      }
+
+      generateBtn.addEventListener("click", async () => {
+        const notes = document.getElementById("notes").value.trim();
+        const model = document.getElementById("model").value;
+        const count = Math.min(
+          10,
+          Math.max(1, Number(document.getElementById("count").value) || 4),
+        );
+        const level = document.getElementById("level").value;
+
+        clearUI();
+        if (notes.length < 15) {
+          showError(
+            "Введіть трохи довший текст (щонайменше 15 символів), щоб було з чого зробити картки.",
+          );
+          return;
+        }
+
+        generateBtn.disabled = true;
+        const t0 = performance.now();
+        statusEl.textContent = `Генерую ${count} карток за допомогою ${model}...`;
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+        try {
+          const res = await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              model,
+              temperature: 0.3,
+              max_tokens: 800,
+              options: { num_ctx: 2048 },
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "Ти помічник для навчання. Створюй флешкартки лише на основі наданого тексту українською мовою. " +
+                    'Повертай ЛИШЕ валідний JSON-масив об\'єктів формату [{"q": "питання", "a": "коротка відповідь"}] без жодного зайвого тексту чи коментарів.',
+                },
+                {
+                  role: "user",
+                  content: `Створи рівно ${count} флешкарток (рівень: ${level}) за цим текстом:\n\n${notes}`,
+                },
+              ],
+            }),
+          });
+
+          if (!res.ok) {
+            throw new Error(
+              `Сервер повернув помилку HTTP ${res.status}. Перевірте, чи завантажена модель ${model}.`,
+            );
+          }
+
+          const data = await res.json();
+          const content = data?.choices?.[0]?.message?.content;
+          if (!content) throw new Error("Модель повернула порожню відповідь.");
+
+          const cards = extractJsonArray(content);
+          if (!Array.isArray(cards) || cards.length === 0) {
+            throw new Error(
+              "Не вдалося сформувати жодної картки з відповіді моделі.",
+            );
+          }
+
+          renderCards(cards);
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          statusEl.textContent = `Готово: ${cards.length} карток за ${sec} с.`;
+        } catch (err) {
+          statusEl.textContent = "";
+          if (err.name === "AbortError") {
+            showError(
+              "Таймаут запиту (понад 90 с). Спробуйте коротший текст або модель qwen2.5:1.5b.",
+            );
+          } else if (err instanceof TypeError) {
+            showError(
+              "Не вдалося підключитися до Ollama (http://localhost:11434). Перевірте, чи запущений сервер.",
+            );
+          } else {
+            showError(`Помилка: ${err.message}`);
+          }
+          rawEl.style.display = "none";
+        } finally {
+          clearTimeout(timer);
+          generateBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
